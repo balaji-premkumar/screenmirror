@@ -158,7 +158,7 @@ SDL2 and ALSA are **not** required. Earlier versions embedded an SDL preview win
 ```bash
 sudo apt install build-essential clang libclang-dev pkg-config \
                  libavcodec-dev libavformat-dev libavutil-dev libswscale-dev \
-                 libusb-1.0-0-dev libudev-dev libwebkit2gtk-4.1-dev \
+                 libudev-dev libwebkit2gtk-4.1-dev \
                  libayatana-appindicator3-dev ffmpeg
 ```
 

@@ -20,7 +20,9 @@ mirror-protocol = { workspace = true }
 # sentences — the interface decides the language. See packages/mirror-i18n.
 mirror-i18n = { workspace = true }
 
-rusb = "0.9"
+# Vendored: otherwise a libusb found on the build machine is linked, and the
+# packaged app only works where that same library is installed.
+rusb = { version = "0.9", features = ["vendored"] }
 # Only the decode + colour-conversion paths are used, so the default feature
 # set is disabled: it would additionally pull in avfilter/avdevice and force
 # libavfilter-dev/libavdevice-dev onto every build machine for no benefit.
