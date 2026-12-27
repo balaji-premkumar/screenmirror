@@ -33,7 +33,10 @@ export interface RpcMethods {
   startDriverInstall: () => Ack;
   getDriverInstallState: () => DriverInstallState;
   installObsPlugin: () => Ack;
+  /** 0 when started, -2 when a handshake is already running. */
   triggerHandshake: (params: { vid: number; pid: number }) => number;
+  /** True until the phone reappears as an accessory or the wait times out. */
+  isHandshakeInProgress: () => boolean;
   toggleAutoReconnect: (params: { enabled: boolean }) => Ack;
   toggleObsFeed: (params: { enabled: boolean }) => Ack;
   syncConfig: (params: Partial<StreamConfig> & { command: 'start' | 'stop' | 'options' }) => Ack;

@@ -8,6 +8,8 @@ description = "Receives, decodes and routes the mirrored stream on the desktop."
 publish = false
 
 [lib]
+# cdylib only. Adding rlib changes the link order and brings back the
+# `vertdll.dll` import that crashes on Windows; see the note in src/lib.rs.
 crate-type = ["cdylib"]
 
 [dependencies]

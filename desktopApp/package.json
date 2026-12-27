@@ -13,6 +13,7 @@
 		"build:app": "bun run build:rust && bun run build:bundle && bun run build:vite",
 		"build:all": "bun run build:rust && bun run build:plugin && bun run build:bundle && bun run build:vite",
 		"build:canary": "bun run build:all && electrobun build --env=canary",
+		"build:installer": "bun run scripts/windows-installer.ts",
 		"start": "bun run build:app && WEBKIT_DISABLE_DMABUF_RENDERER=1 electrobun dev",
 		"dev": "WEBKIT_DISABLE_DMABUF_RENDERER=1 electrobun dev --watch",
 		"dev:full": "bun run build:rust && concurrently \"bun run hmr\" \"WEBKIT_DISABLE_DMABUF_RENDERER=1 electrobun dev --watch\"",

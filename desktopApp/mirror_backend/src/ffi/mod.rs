@@ -168,6 +168,13 @@ pub extern "C" fn trigger_manual_handshake(vid: u16, pid: u16) -> i32 {
     pipeline::receiver::trigger_manual_handshake(vid, pid)
 }
 
+/// 1 while a handshake (including the wait for the phone to reappear as an
+/// accessory) is still running, else 0.
+#[no_mangle]
+pub extern "C" fn is_handshake_in_progress() -> i32 {
+    pipeline::receiver::is_handshake_in_progress() as i32
+}
+
 /// Enables or disables automatic reconnection to a known accessory.
 #[no_mangle]
 pub extern "C" fn toggle_auto_reconnect(enabled: i32) {
@@ -312,6 +319,15 @@ pub unsafe extern "C" fn free_string(s: *mut libc::c_char) {
 }
 
 // ── Drivers and permissions ─────────────────────────────────
+
+/// The whole of `mirror-usb-setup.exe`; see [`platform::setup_tool`]. Reads the
+/// process's own command line and returns its exit code.
+#[cfg(windows)]
+#[no_mangle]
+pub extern "C" fn usb_setup_main() -> i32 {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    platform::setup_tool::run(&args)
+}
 
 /// 1 when the OS already permits opening the accessory.
 ///

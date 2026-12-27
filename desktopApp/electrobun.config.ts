@@ -4,7 +4,8 @@ export default {
 	app: {
 		name: "mirror-receiver-enterprise",
 		identifier: "stream.mirror.enterprise",
-		version: "1.0.0",
+		// The Release workflow sets this from the tag.
+		version: process.env.MIRROR_VERSION || "1.0.0",
 	},
 	build: {
 		copy: {

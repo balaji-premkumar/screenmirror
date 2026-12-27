@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { AdbNotice } from '@/components/AdbNotice';
 import LogoIcon from '@/components/ui/LogoIcon';
 import { useT } from '@/i18n';
-import { installUsbAccess } from '@/services/driver';
+import { INSTALL_RESULT, installUsbAccess } from '@/services/driver';
 import { call, isReady } from '@/services/rpc';
-import { DriverInstallState, type CheckItem, type CheckStatus, type StartupChecks } from '@/types';
+import { type CheckItem, type CheckStatus, type StartupChecks } from '@/types';
 
 interface LoaderScreenProps {
   onComplete: (checks: StartupChecks) => void;
@@ -103,29 +103,19 @@ export function LoaderScreen({ onComplete }: LoaderScreenProps) {
     setInstallingDriver(true);
     update(DRIVER, 'checking', t('loader.check.driver.installing'));
     try {
-      const state = await installUsbAccess();
-      if (state === DriverInstallState.Installed) {
-        update(DRIVER, 'ok', t('loader.check.driver.installed'));
-        return true;
-      }
-      if (state === DriverInstallState.NotNeeded) {
-        // Every package is in place but a phone still would not open: it was
-        // plugged in before its driver existed.
-        update(DRIVER, 'warn', t('loader.check.driver.replug'));
-        return true;
-      }
-      update(DRIVER, 'error', t('loader.check.driver.failed'));
-      return false;
+      const result = INSTALL_RESULT[await installUsbAccess()];
+      update(DRIVER, result.status, t(result.key));
+      return result.status === 'ok';
     } catch (error) {
       console.error('Installing USB access failed', error);
-      update(DRIVER, 'error', t('loader.check.driver.failed'));
+      update(DRIVER, 'error', t('driver.result.failed'));
       return false;
     } finally {
       setInstallingDriver(false);
     }
   };
 
-  const retryDriver = async () => {
+  const setUpDriver = async () => {
     const ok = await installDriver();
     setStartupData((prev) => (prev ? { ...prev, driverOk: ok } : prev));
   };
@@ -149,15 +139,13 @@ export function LoaderScreen({ onComplete }: LoaderScreenProps) {
         if (cancelled) return;
 
         setProgress(25);
-        // The install runs alongside the remaining checks; the screen waits
-        // for it before offering the dashboard.
-        let driverDone: Promise<boolean>;
-        if (data.driverOk) {
-          update(DRIVER, 'ok', t('loader.check.driver.ok'));
-          driverDone = Promise.resolve(true);
-        } else {
-          driverDone = installDriver();
-        }
+        // Never installed unasked: the elevation prompt came up before the
+        // phone was connected, so a second one was needed for the phone itself.
+        update(
+          DRIVER,
+          data.driverOk ? 'ok' : 'warn',
+          data.driverOk ? t('loader.check.driver.ok') : t('loader.check.driver.warn'),
+        );
 
         await delay(STEP_DELAY_MS);
         if (cancelled) return;
@@ -192,9 +180,7 @@ export function LoaderScreen({ onComplete }: LoaderScreenProps) {
           );
         }
 
-        const driverOk = await driverDone;
-        if (cancelled) return;
-        setStartupData({ ...data, driverOk });
+        setStartupData(data);
       } catch (error) {
         console.error('Startup checks failed', error);
         if (cancelled) return;
@@ -239,7 +225,8 @@ export function LoaderScreen({ onComplete }: LoaderScreenProps) {
   };
 
   const done = startupData !== null && !installingDriver;
-  const canRetryDriver = startupData !== null && checks[DRIVER].status === 'error';
+  const canSetUpDriver =
+    startupData !== null && !startupData.driverOk && checks[DRIVER].status !== 'checking';
   const canInstallPlugin =
     checks[PLUGIN].status === 'warn' &&
     startupData?.obsInstalled === true &&
@@ -290,14 +277,14 @@ export function LoaderScreen({ onComplete }: LoaderScreenProps) {
                 )}
               </div>
 
-              {i === DRIVER && canRetryDriver && (
+              {i === DRIVER && canSetUpDriver && (
                 <button
                   type="button"
-                  onClick={retryDriver}
+                  onClick={setUpDriver}
                   disabled={installingDriver}
                   className="shrink-0 rounded-lg border border-line px-3 py-1.5 text-sm font-semibold transition-colors hover:border-ink/40 disabled:opacity-60"
                 >
-                  {t('loader.retry')}
+                  {checks[DRIVER].status === 'error' ? t('loader.retry') : t('loader.check.driver.setup')}
                 </button>
               )}
 

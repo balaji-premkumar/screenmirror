@@ -26,6 +26,10 @@ on:
       package:
         type: boolean
         default: false
+      version:
+        description: App version, without the leading v
+        type: string
+        default: ''
 
 # The event is in the group so a push to the branch a release runs from cannot
 # cancel the release's build (a called workflow is grouped as its own run).
@@ -35,6 +39,8 @@ concurrency:
 
 env:
   CHANNEL: ${{ inputs.channel || 'canary' }}
+  # Read by electrobun.config.ts, which has a default for when it is empty.
+  MIRROR_VERSION: ${{ inputs.version }}
 
 jobs:
   build_desktop:
@@ -46,7 +52,15 @@ jobs:
           - { os: ubuntu-latest, label: linux-x64 }
           - { os: windows-latest, label: windows-x64 }
           - { os: macos-latest, label: macos-arm64 }
+          - { os: macos-15-intel, label: macos-x64 }
       fail-fast: false
+    env:
+      # The packaged FFmpeg libraries sit next to the backend library, so it
+      # has to look in its own directory for them. Windows: see
+      # .cargo/config.toml, which this variable replaces.
+      RUSTFLAGS: ${{ matrix.label == 'linux-x64' && '-C link-arg=-Wl,-rpath,$ORIGIN' || matrix.label == 'windows-x64' && '-C target-feature=+crt-static' || startsWith(matrix.label, 'macos') && '-C link-arg=-Wl,-rpath,@loader_path' || '' }}
+      # The oldest macOS the app is built for. Ignored elsewhere.
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
 
     steps:
       - uses: actions/checkout@v4
@@ -59,8 +73,7 @@ jobs:
 
       # ffmpeg-sys-next needs FFmpeg 8.1 headers and libraries to link, and
       # bindgen needs libclang to generate the bindings. No runner image has
-      # FFmpeg 8.1, so Linux and Windows download it (and the same files are
-      # packaged), while macOS takes the versioned Homebrew formula.
+      # FFmpeg 8.1; the files the action provides are also what is packaged.
       - name: System libraries (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -69,24 +82,14 @@ jobs:
             libwebkit2gtk-4.1-dev cmake
 
       - uses: ./.github/actions/setup-ffmpeg
-        if: runner.os != 'macOS'
-
-      - name: FFmpeg and clang (macOS)
-        if: runner.os == 'macOS'
-        # The plain `ffmpeg` formula has moved on to 9, whose headers the crate
-        # cannot compile against. The versioned formula is keg-only, so the
-        # build is pointed at it below.
-        run: brew install ffmpeg@8 pkg-config llvm
 
       # Windows cannot open a phone until WinUSB is bound to it. libwdi's
       # wdi-simple does that with a driver package it signs on the fly, so one
       # UAC prompt replaces a manual Zadig session. Upstream publishes no
       # binary, so build it the way libwdi's own MinGW workflow does. A failure
-      # here must not fail the app build: the app then runs, and the installer
-      # step in it explains what is missing.
+      # here fails the job: a package without it cannot connect to any phone.
       - name: Fetch libwdi (Windows)
         if: inputs.package && runner.os == 'Windows'
-        continue-on-error: true
         shell: cmd
         run: |
           git clone --depth 1 --branch v1.5.1 https://github.com/pbatard/libwdi libwdi-src
@@ -95,7 +98,6 @@ jobs:
 
       - name: MinGW toolchain (Windows)
         if: inputs.package && runner.os == 'Windows'
-        continue-on-error: true
         uses: msys2/setup-msys2@v2
         with:
           msystem: mingw64
@@ -108,7 +110,6 @@ jobs:
 
       - name: Build wdi-simple (Windows)
         if: inputs.package && runner.os == 'Windows'
-        continue-on-error: true
         shell: msys2 {0}
         working-directory: libwdi-src
         run: |
@@ -128,11 +129,12 @@ jobs:
 
       - name: Build the backend
         run: cargo build --release -p mirror_backend
-        env:
-          # The packaged FFmpeg libraries sit next to the backend library, so it
-          # has to look in its own directory for them.
-          RUSTFLAGS: ${{ runner.os == 'Linux' && '-C link-arg=-Wl,-rpath,$ORIGIN' || '' }}
-          PKG_CONFIG_PATH: ${{ runner.os == 'macOS' && '/usr/local/opt/ffmpeg@8/lib/pkgconfig:/opt/homebrew/opt/ffmpeg@8/lib/pkgconfig' || '' }}
+
+      # Linux runs these in the Checks workflow.
+      - name: Test the backend
+        if: runner.os != 'Linux'
+        shell: bash
+        run: DYLD_LIBRARY_PATH="$FFMPEG_DIR/lib" cargo test --release --workspace
 
       # The OBS source plugin is bundled so "Install plugin" works from the
       # package.
@@ -176,6 +178,52 @@ jobs:
           bun run build:vite
           bunx electrobun build --env=${{ env.CHANNEL }}
 
+      # What people download on Windows. Electrobun's own installer asks nothing,
+      # so it cannot set up the phone's driver; only the wizard is published.
+      # The compiler is pinned by hash because no runner image promises one.
+      - name: Setup wizard (Windows)
+        if: inputs.package && runner.os == 'Windows'
+        shell: pwsh
+        working-directory: desktopApp
+        run: |
+          $setup = "$env:RUNNER_TEMP\innosetup.exe"
+          Invoke-WebRequest https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe -OutFile $setup
+          if ((Get-FileHash $setup).Hash -ne '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732') {
+            throw 'The Inno Setup download does not match its expected hash.'
+          }
+          $dir = "$env:RUNNER_TEMP\inno"
+          Start-Process $setup -Wait -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=$dir"
+          $env:ISCC = "$dir\ISCC.exe"
+          bun run build:installer
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      # Installed the way a person would, then started from where it landed.
+      - name: Install and start the app (Windows)
+        if: inputs.package && runner.os == 'Windows'
+        shell: pwsh
+        working-directory: desktopApp
+        run: |
+          $setup = Get-ChildItem artifacts\ScreenMirror-Setup-*.exe
+          $dir = "$env:RUNNER_TEMP\Screen Mirror"
+          $p = Start-Process $setup -Wait -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$dir`"","/LOG=$env:RUNNER_TEMP\setup.log"
+          if ($p.ExitCode) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 60; throw "Setup exited with $($p.ExitCode)" }
+          bun run scripts/smoke.ts $dir
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$dir\Resources\app\bin\mirror-usb-setup.exe" status --out "$env:RUNNER_TEMP\usb.ini" | Out-Null
+          Get-Content "$env:RUNNER_TEMP\usb.ini"
+
+      - name: Start the packaged app (macOS)
+        if: inputs.package && runner.os == 'macOS'
+        working-directory: desktopApp
+        run: bun run scripts/smoke.ts
+
+      - name: Start the packaged app (Linux)
+        if: inputs.package && runner.os == 'Linux'
+        working-directory: desktopApp
+        run: |
+          sudo apt-get install -y xvfb
+          env -u LD_LIBRARY_PATH xvfb-run -a bun run scripts/smoke.ts
+
       - name: List the package files
         if: inputs.package
         shell: bash
@@ -186,7 +234,7 @@ jobs:
         id: upload
         with:
           name: ScreenMirror-${{ matrix.label }}
-          path: desktopApp/artifacts/*
+          path: desktopApp/artifacts/${{ runner.os == 'Windows' && 'ScreenMirror-Setup-*.exe' || '*' }}
           if-no-files-found: error
           retention-days: 14
 

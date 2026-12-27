@@ -21,6 +21,17 @@ const LIVE_KEYS: readonly (keyof StreamConfig)[] = ['orientation', 'audioSource'
 /** How long to wait for the phone's consent prompt before assuming it was dismissed. */
 const PROMPT_TIMEOUT_MS = 60_000;
 
+/** How often to ask whether the handshake has finished. */
+const HANDSHAKE_POLL_MS = 250;
+
+/**
+ * Upper bound on waiting for the handshake. The backend gives up after about
+ * 8 s; this only keeps the button from sticking if the bridge stops answering.
+ */
+const HANDSHAKE_WAIT_MS = 15_000;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /**
  * Everything the person *does* on the dashboard: pick quality, connect, start,
  * stop. State lives here so the stage (which shows the Start button) and the
@@ -87,6 +98,12 @@ export function useSession(isConnected: boolean, fps: number) {
       } else {
         const [vid, pid] = id.split(':').map((part) => parseInt(part, 16));
         await call('triggerHandshake', { vid, pid });
+        // The handshake runs in the background. Stay busy until it ends, so a
+        // second click cannot reset the phone in the middle of its mode switch.
+        const deadline = Date.now() + HANDSHAKE_WAIT_MS;
+        while (Date.now() < deadline && (await call('isHandshakeInProgress'))) {
+          await sleep(HANDSHAKE_POLL_MS);
+        }
       }
     } catch (error) {
       console.error('Connecting failed', error);

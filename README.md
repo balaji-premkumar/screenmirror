@@ -93,8 +93,8 @@ Every push builds installable packages for all three systems. They are not publi
 | Artifact | For | Notes |
 | :--- | :--- | :--- |
 | `ScreenMirror-linux-x64` | Linux desktop | Extract the `…-Setup.tar.gz` and run the installer. Needs the FFmpeg runtime libraries and `ffplay` from your package manager; the package is built on Ubuntu, so other distributions may need a different FFmpeg version. |
-| `ScreenMirror-windows-x64` | Windows desktop | Bundles FFmpeg and `ffplay`. The first run asks for administrator approval once to install the USB driver; **plug your phone in before you approve it**. |
-| `ScreenMirror-macos-arm64` | Apple-silicon Mac | Needs `brew install ffmpeg`. Not signed or notarized yet, so macOS will warn the first time: right-click the app and choose Open. |
+| `ScreenMirror-windows-x64` | Windows desktop | Run `ScreenMirror-Setup-….exe`. The wizard installs the app for your account, then asks you to connect your phone and sets up its USB driver (one administrator prompt). You can skip that step and do it later in the app. Bundles FFmpeg and `ffplay`. |
+| `ScreenMirror-macos-arm64`, `ScreenMirror-macos-x64` | Mac with Apple silicon, Intel Mac | macOS 12 or later. Open the `.dmg`. Bundles FFmpeg and `ffplay`, and needs no USB driver. Not signed or notarized yet, so macOS blocks the first launch: open **System Settings → Privacy & Security** and choose **Open Anyway**. |
 | `ScreenMirror-android-debug-signed` | Android phone | Signed with the public debug key, so it is for trying the app only. Allow installs from unknown sources. |
 
 The phone app and the desktop app must come from the **same build**. The wire format changed in this version (frames now carry a capture timestamp), and an older phone app will not pair with a newer desktop app.

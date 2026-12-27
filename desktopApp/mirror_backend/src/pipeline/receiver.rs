@@ -23,6 +23,25 @@ pub static FORCE_DISCONNECT: Lazy<Mutex<bool>> = Lazy::new(|| Mutex::new(false))
 /// Set when frames were lost and the decoder needs a keyframe to recover.
 static KEYFRAME_WANTED: AtomicBool = AtomicBool::new(false);
 
+/// Set from the moment a handshake is accepted until its re-enumeration wait
+/// ends. Each handshake resets the device first, so a second one started while
+/// the first is waiting knocks the phone out of its mode switch.
+static HANDSHAKE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+
+/// Clears [`HANDSHAKE_IN_FLIGHT`] however the handshake thread exits.
+struct HandshakeGuard;
+
+impl Drop for HandshakeGuard {
+    fn drop(&mut self) {
+        HANDSHAKE_IN_FLIGHT.store(false, Ordering::Release);
+    }
+}
+
+/// True while a handshake or its re-enumeration wait is still running.
+pub fn is_handshake_in_progress() -> bool {
+    HANDSHAKE_IN_FLIGHT.load(Ordering::Acquire)
+}
+
 /// Minimum gap between keyframe requests. A burst of drops should cost one
 /// large keyframe, not a queue of them.
 const KEYFRAME_REQUEST_GAP: Duration = Duration::from_millis(250);
@@ -309,7 +328,17 @@ fn get_device_info(device: &rusb::Device<RusbContext>) -> Option<String> {
     None
 }
 
+/// Returns 0 when the handshake was started, or -2 when one is already running.
 pub fn trigger_manual_handshake(target_vid: u16, target_pid: u16) -> i32 {
+    if HANDSHAKE_IN_FLIGHT
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        log_event!(codes::FFI_HANDSHAKE_BUSY);
+        return -2;
+    }
+    let guard = HandshakeGuard;
+
     log_event!(codes::FFI_HANDSHAKE_REQUESTED, "vid" => format!("{target_vid:04X}"), "pid" => format!("{target_pid:04X}"));
 
     // Manual trigger re-enables auto-reconnect for this device re-enumeration
@@ -319,6 +348,7 @@ pub fn trigger_manual_handshake(target_vid: u16, target_pid: u16) -> i32 {
 
     let my_gen = crate::current_gen();
     std::thread::spawn(move || {
+        let _guard = guard;
         let context = match RusbContext::new() {
             Ok(c) => c,
             Err(e) => {

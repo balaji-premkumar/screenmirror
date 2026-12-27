@@ -297,7 +297,15 @@ pub fn check_obs_installed() -> bool {
         }
         paths.iter().any(|p| std::path::Path::new(p).exists())
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(target_os = "macos")]
+    {
+        let user_apps =
+            std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join("Applications"));
+        std::iter::once(std::path::PathBuf::from("/Applications"))
+            .chain(user_apps)
+            .any(|dir| dir.join("OBS.app").exists())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     false
 }
 

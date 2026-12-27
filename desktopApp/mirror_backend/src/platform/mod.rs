@@ -14,7 +14,7 @@
 //! | Function                | Linux           | Windows            | macOS |
 //! |-------------------------|-----------------|--------------------|-------|
 //! | [`driver_status`]       | udev rule file  | probe via libusb   | always ready |
-//! | [`install_driver`]      | pkexec + udev   | libwdi or pnputil  | no-op |
+//! | [`install_driver`]      | pkexec + udev   | libwdi, elevated   | no-op |
 //! | [`obs_plugin_dir`]      | `~/.config/obs-studio` | `%ProgramData%` | `~/Library` |
 
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
@@ -26,7 +26,8 @@
 )]
 mod imp;
 
-/// Whether USB access has been granted on this machine.
+#[cfg(windows)]
+pub mod setup_tool;
 pub(crate) mod wdi;
 
 /// Where a phone exposes the interface the app talks to before the accessory
@@ -38,6 +39,9 @@ pub(crate) struct VendorInterface {
     pub number: u8,
     /// How many interfaces the device has; more than one means composite.
     pub interface_count: usize,
+    /// Whether this is the interface files are copied over. Binding WinUSB to
+    /// it stops Explorer from seeing the phone's storage.
+    pub file_transfer: bool,
 }
 
 /// USB vendor IDs of Android phone makers.
@@ -78,13 +82,35 @@ const ANDROID_VENDOR_IDS: &[u16] = &[
 /// but Android uses it.
 const ADB_INTERFACE: (u8, u8, u8) = (0xFF, 0x42, 0x01);
 
+/// How an interface may be used to reach a phone, best first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Route {
+    /// Marks the device as Android on its own.
+    Adb,
+    /// Vendor-specific and not known to be file transfer.
+    Vendor,
+    /// MTP or PTP. Works, at the cost of file access on Windows.
+    FileTransfer,
+}
+
+/// What an interface's class triple offers, if anything.
+fn route(class: u8, subclass: u8, protocol: u8) -> Option<Route> {
+    match (class, subclass, protocol) {
+        ADB_INTERFACE => Some(Route::Adb),
+        // Android's MTP is FF/FF/00, or the still-image class on phones that
+        // follow the PTP layout, Samsung's among them. Looking only for class
+        // FF made a phone with just the latter invisible.
+        (0xFF, 0xFF, 0x00) | (0x06, 0x01, 0x01) => Some(Route::FileTransfer),
+        (0xFF, _, _) => Some(Route::Vendor),
+        _ => None,
+    }
+}
+
 /// The interface of `device` the app should use before the accessory switch,
 /// if `device` is an Android phone.
 ///
-/// ADB is preferred: it marks the device as Android on its own, and binding it
-/// leaves MTP, and with it file access from Explorer, untouched. Without ADB,
-/// the first vendor-specific interface is used, but only on a device from an
-/// [`ANDROID_VENDOR_IDS`] vendor.
+/// ADB is accepted from anyone. The other routes say nothing about what the
+/// device is, so they count only on one from an [`ANDROID_VENDOR_IDS`] vendor.
 ///
 /// This is the app's definition of "a phone that has not switched to accessory
 /// mode yet". Discovery and the Windows driver step share it so they cannot
@@ -95,30 +121,26 @@ pub(crate) fn android_interface<T: rusb::UsbContext>(
 ) -> Option<VendorInterface> {
     let config = device.active_config_descriptor().ok()?;
     let interface_count = config.interfaces().count();
-    let at = |number| VendorInterface {
-        number,
-        interface_count,
-    };
 
-    let mut vendor_specific = None;
-    for interface in config.interfaces() {
-        for alt in interface.descriptors() {
-            let triple = (alt.class_code(), alt.sub_class_code(), alt.protocol_code());
-            if triple == ADB_INTERFACE {
-                return Some(at(interface.number()));
-            }
-            if alt.class_code() == 0xFF && vendor_specific.is_none() {
-                vendor_specific = Some(interface.number());
-            }
-        }
-    }
+    let (route, number) = config
+        .interfaces()
+        .flat_map(|interface| {
+            interface
+                .descriptors()
+                .filter_map(|alt| {
+                    route(alt.class_code(), alt.sub_class_code(), alt.protocol_code())
+                        .map(|route| (route, alt.interface_number()))
+                })
+                .collect::<Vec<_>>()
+        })
+        .min()?;
 
     let vid = device.device_descriptor().ok()?.vendor_id();
-    if ANDROID_VENDOR_IDS.contains(&vid) {
-        vendor_specific.map(at)
-    } else {
-        None
-    }
+    (route == Route::Adb || ANDROID_VENDOR_IDS.contains(&vid)).then_some(VendorInterface {
+        number,
+        interface_count,
+        file_transfer: route == Route::FileTransfer,
+    })
 }
 
 /// Whether a phone with USB debugging switched on is plugged in.
@@ -192,22 +214,56 @@ impl DriverStatus {
 /// What an install attempt did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallOutcome {
-    /// Something was installed and USB access should now work.
+    /// Something was installed and USB access now works.
     Installed,
     /// Nothing needed doing, or this platform requires no driver at all.
     NotNeeded,
-    /// The attempt failed, or the user dismissed the elevation prompt.
+    /// Installed, but the phone has to be reconnected before it is used.
+    Replug,
+    /// Only the accessory half could be set up: no phone was plugged in.
+    NoPhone,
+    /// The attempt failed.
     Failed,
+    /// The user dismissed the elevation prompt.
+    Declined,
+    /// A file the installer needs is missing from this build.
+    ToolMissing,
 }
 
 impl InstallOutcome {
-    /// The C ABI representation: 1 installed, 0 not needed, -1 failed.
+    /// The C ABI representation: 1 installed, 0 nothing done, negative failed.
     #[must_use]
     pub const fn as_i32(self) -> i32 {
         match self {
-            InstallOutcome::Installed => 1,
-            InstallOutcome::NotNeeded => 0,
-            InstallOutcome::Failed => -1,
+            InstallOutcome::Installed | InstallOutcome::Replug => 1,
+            InstallOutcome::NotNeeded | InstallOutcome::NoPhone => 0,
+            InstallOutcome::Failed | InstallOutcome::Declined | InstallOutcome::ToolMissing => -1,
+        }
+    }
+
+    /// The [`install_state`] value the interface polls for.
+    const fn as_state(self) -> i32 {
+        match self {
+            InstallOutcome::Installed => INSTALL_INSTALLED,
+            InstallOutcome::NotNeeded => INSTALL_NOT_NEEDED,
+            InstallOutcome::Replug => INSTALL_REPLUG,
+            InstallOutcome::NoPhone => INSTALL_NO_PHONE,
+            InstallOutcome::Failed => INSTALL_FAILED,
+            InstallOutcome::Declined => INSTALL_DECLINED,
+            InstallOutcome::ToolMissing => INSTALL_TOOL_MISSING,
+        }
+    }
+}
+
+impl From<wdi::SetupResult> for InstallOutcome {
+    fn from(result: wdi::SetupResult) -> Self {
+        match result {
+            wdi::SetupResult::Ready => InstallOutcome::Installed,
+            wdi::SetupResult::NoPhone => InstallOutcome::NoPhone,
+            wdi::SetupResult::Replug => InstallOutcome::Replug,
+            wdi::SetupResult::ToolMissing => InstallOutcome::ToolMissing,
+            wdi::SetupResult::Rejected => InstallOutcome::Failed,
+            wdi::SetupResult::Declined => InstallOutcome::Declined,
         }
     }
 }
@@ -235,7 +291,11 @@ pub const INSTALL_IDLE: i32 = 0;
 pub const INSTALL_RUNNING: i32 = 1;
 pub const INSTALL_INSTALLED: i32 = 2;
 pub const INSTALL_NOT_NEEDED: i32 = 3;
+pub const INSTALL_REPLUG: i32 = 4;
+pub const INSTALL_NO_PHONE: i32 = 5;
 pub const INSTALL_FAILED: i32 = -1;
+pub const INSTALL_DECLINED: i32 = -2;
+pub const INSTALL_TOOL_MISSING: i32 = -3;
 
 static INSTALL_STATE: std::sync::atomic::AtomicI32 =
     std::sync::atomic::AtomicI32::new(INSTALL_IDLE);
@@ -255,12 +315,7 @@ pub fn start_install_driver() -> bool {
         return false;
     }
     std::thread::spawn(|| {
-        let state = match install_driver() {
-            InstallOutcome::Installed => INSTALL_INSTALLED,
-            InstallOutcome::NotNeeded => INSTALL_NOT_NEEDED,
-            InstallOutcome::Failed => INSTALL_FAILED,
-        };
-        INSTALL_STATE.store(state, Ordering::Release);
+        INSTALL_STATE.store(install_driver().as_state(), Ordering::Release);
     });
     true
 }
@@ -381,6 +436,18 @@ mod tests {
             ANDROID_VENDOR_IDS.windows(2).all(|w| w[0] < w[1]),
             "keep the list sorted"
         );
+    }
+
+    #[test]
+    fn a_phone_with_only_file_transfer_is_still_a_phone() {
+        // A Galaxy S24 with USB debugging off: PTP-style MTP, a modem, and a
+        // vendor interface. The vendor one wins, so file copying keeps working.
+        assert_eq!(route(0x06, 0x01, 0x01), Some(Route::FileTransfer));
+        assert_eq!(route(0x02, 0x02, 0x01), None);
+        assert_eq!(route(0xFF, 0x40, 0x03), Some(Route::Vendor));
+        assert!(Route::Adb < Route::Vendor && Route::Vendor < Route::FileTransfer);
+        // Android's own MTP layout is file transfer too, not a spare interface.
+        assert_eq!(route(0xFF, 0xFF, 0x00), Some(Route::FileTransfer));
     }
 
     #[test]

@@ -1,0 +1,5 @@
+# Links the Visual C++ runtime in. A clean Windows has no VCRUNTIME140.dll, and
+# without it the desktop app could not load its backend. CI sets RUSTFLAGS,
+# which replaces this, so desktop.yml repeats the flag.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

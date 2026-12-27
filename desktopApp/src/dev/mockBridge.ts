@@ -30,7 +30,8 @@ const PHONE_LINKED = 'Accessory|Pixel 8|18d1:2d01';
 
 export function installMockBridge(initial: Scene = 'none') {
   let scene: Scene = SCENES.includes(initial) ? initial : 'none';
-  let driverOk = true;
+  // `?driver-missing` starts without USB access, to review the loader screen.
+  let driverOk = !new URLSearchParams(location.search).has('driver-missing');
   let player = 0 as PlayerState;
   let pendingLogs: LogEntry[] = [];
   let waitingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -80,7 +81,7 @@ export function installMockBridge(initial: Scene = 'none') {
     scene === 'none' ? [] : scene === 'found' ? [PHONE_BEFORE] : [PHONE_LINKED];
 
   const handlers: Record<string, (data?: any) => unknown> = {
-    getStartupChecks: () => STARTUP,
+    getStartupChecks: () => ({ ...STARTUP, driverOk }),
     getStatusUpdate: (): StatusUpdate => {
       const newLogs = pendingLogs;
       pendingLogs = [];
@@ -125,6 +126,7 @@ export function installMockBridge(initial: Scene = 'none') {
     toggleObsFeed: () => ({ success: true }),
     startDriverInstall: () => ((driverOk = true), { success: true }),
     getDriverInstallState: () => 2,
+    isHandshakeInProgress: () => false,
     installObsPlugin: () => ({ success: true }),
   };
 

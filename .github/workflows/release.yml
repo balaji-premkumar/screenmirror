@@ -24,9 +24,12 @@ jobs:
   validate:
     name: Check the version
     runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.version.outputs.number }}
     steps:
       - uses: actions/checkout@v4
-      - env:
+      - id: version
+        env:
           VERSION: ${{ inputs.version }}
         run: |
           if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
@@ -37,6 +40,7 @@ jobs:
             echo "::error::Tag $VERSION already exists"
             exit 1
           fi
+          echo "number=${VERSION#v}" >> "$GITHUB_OUTPUT"
 
   # Nothing is published from a tag that does not pass the ordinary checks.
   checks:
@@ -53,11 +57,12 @@ jobs:
       require_release_signing: true
 
   desktop:
-    needs: checks
+    needs: [validate, checks]
     uses: ./.github/workflows/desktop.yml
     with:
       channel: stable
       package: true
+      version: ${{ needs.validate.outputs.number }}
 
   create_release:
     name: Create the release
@@ -81,6 +86,7 @@ jobs:
             artifacts/ScreenMirror-linux-x64/**/*
             artifacts/ScreenMirror-windows-x64/**/*
             artifacts/ScreenMirror-macos-arm64/**/*
+            artifacts/ScreenMirror-macos-x64/**/*
             artifacts/obs-plugin-*/*
           fail_on_unmatched_files: true
           generate_release_notes: true

@@ -76,6 +76,8 @@ codes! {
     FFI_HANDSHAKE_SWITCHING = "ffi.handshake.switching";
     /// The device could not be opened for the handshake. Params: `error`.
     FFI_HANDSHAKE_OPEN_FAILED = "ffi.handshake.open_failed";
+    /// A handshake was requested while another was still running; ignored.
+    FFI_HANDSHAKE_BUSY = "ffi.handshake.busy";
 
     // ── Re-enumeration after the mode switch ────────────────
     /// The device came back on the bus as an accessory.
@@ -186,14 +188,14 @@ codes! {
     DRIVER_SETUP_LIBWDI_FINISHED = "driver.setup.libwdi_finished";
     /// The libwdi helper failed or its prompt was dismissed.
     DRIVER_SETUP_LIBWDI_FAILED = "driver.setup.libwdi_failed";
-    /// Installing the WinUSB INF through pnputil.
-    DRIVER_SETUP_PNPUTIL_INSTALLING = "driver.setup.pnputil_installing";
-    /// pnputil registered the INF package.
-    DRIVER_SETUP_PNPUTIL_INSTALLED = "driver.setup.pnputil_installed";
-    /// pnputil rejected the package because it is unsigned.
-    DRIVER_SETUP_PNPUTIL_UNSIGNED = "driver.setup.pnputil_unsigned";
-    /// pnputil failed for some other reason, or its prompt was dismissed.
-    DRIVER_SETUP_PNPUTIL_FAILED = "driver.setup.pnputil_failed";
+    /// The accessory driver is in place; no phone was there to set up.
+    DRIVER_SETUP_NO_PHONE = "driver.setup.no_phone";
+    /// Installed, but the phone has to be reconnected.
+    DRIVER_SETUP_REPLUG = "driver.setup.replug";
+    /// The administrator prompt was dismissed.
+    DRIVER_SETUP_DECLINED = "driver.setup.declined";
+    /// The driver installer is missing from this build.
+    DRIVER_SETUP_TOOL_MISSING = "driver.setup.tool_missing";
 
     // ── Engine lifecycle ────────────────────────────────────
     /// Shared memory could not be initialised at startup. Params: `error`.

@@ -6,7 +6,9 @@ name: Checks
 on:
   pull_request:
   push:
-    branches: [master]
+    # ci/ branches run every check without needing a pull request.
+    branches: [master, 'ci/**']
+  workflow_dispatch:
   workflow_call:
 
 concurrency:
@@ -85,6 +87,10 @@ jobs:
       - name: Type-check
         working-directory: desktopApp
         run: bun run typecheck
+
+      - name: Test
+        working-directory: desktopApp
+        run: bun test
 
       # Proves the shared i18n catalog still resolves through the @catalog
       # alias, which a type-check alone does not exercise.

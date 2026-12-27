@@ -57,6 +57,24 @@ pub mod platform;
 pub mod sinks;
 pub mod telemetry;
 
+// Pins the Windows wait/wake APIs to the real synchronisation API set.
+//
+// `shared_memory` pulls in `windows` 0.34, whose bundled `windows.lib` maps
+// `WaitOnAddress`, `WakeByAddressSingle` and `WakeByAddressAll` to
+// `vertdll.dll` — the VBS-enclave ntdll. The MSVC linker takes the first
+// library on the command line that defines a symbol, and that one comes ahead
+// of std's own `synchronization.lib`. The DLL then imported std's thread
+// parking from `vertdll.dll`, and the first thread to park (the log writer,
+// within a second of `init_mirror`) died with an access violation.
+//
+// A crate's own native libraries are passed before its dependencies', so
+// naming the correct import library here makes it win. Check with
+// `llvm-readobj --coff-imports mirror_backend.dll`: `vertdll.dll` must not
+// appear. Remove this once `shared_memory` no longer depends on windows 0.34.
+#[cfg(windows)]
+#[link(name = "synchronization")]
+extern "system" {}
+
 /// Session generation counter used for cooperative shutdown.
 ///
 /// Every background thread captures the generation at spawn time and exits

@@ -82,9 +82,16 @@ function artifacts(): Artifact[] {
     ...(process.platform === 'win32'
       ? [
           {
+            label: 'USB setup tool',
+            from: [join(cargoRelease, 'mirror-usb-setup.exe')],
+            to: join(binDir, 'mirror-usb-setup.exe'),
+            required: true,
+          },
+          {
             label: 'WinUSB installer (wdi-simple)',
-            // Built from libwdi by the Windows CI job; see desktop.yml. Without
-            // it the app falls back to an unsigned INF that Windows rejects.
+            // Built from libwdi by the Windows CI job; see desktop.yml. Not
+            // needed to run the app from source, so its absence is an error
+            // only in scripts/windows-installer.ts.
             from: [join(desktopRoot, 'wdi', 'wdi-simple.exe')],
             to: join(binDir, 'wdi-simple.exe'),
             required: false,
@@ -95,36 +102,39 @@ function artifacts(): Artifact[] {
 }
 
 /**
- * Windows has no system FFmpeg, and Linux distributions rarely ship the 8.1 the
- * backend links against, so those two packages carry their own: the shared
- * libraries, and on Windows `ffplay.exe` for the player. CI points FFMPEG_DIR
- * at the build it compiled against, so what ships is exactly what the backend
- * was linked with. Linux libraries are found through the backend's `$ORIGIN`
- * run path; `ffplay` there is the system one. macOS uses Homebrew's ffmpeg@8.
+ * Every package carries the FFmpeg it was built with, and all but Linux carry
+ * `ffplay`, the player. FFMPEG_DIR points at that build, so what ships is
+ * exactly what the backend was linked against. The backend finds the libraries
+ * in its own directory: Windows looks there anyway, and Linux and macOS through
+ * the run path desktop.yml links it with.
  */
 async function bundleFfmpegRuntime() {
   const dir = process.env.FFMPEG_DIR;
-  if (!dir || (process.platform !== 'win32' && process.platform !== 'linux')) return;
+  if (!dir) return;
 
-  const windows = process.platform === 'win32';
-  const source = join(dir, windows ? 'bin' : 'lib');
-  if (!existsSync(source)) {
-    console.warn(`- FFMPEG_DIR has no ${windows ? 'bin' : 'lib'}/ (${source}); not bundling FFmpeg.`);
-    return;
-  }
-
-  // Windows: every DLL plus ffplay. Linux: only the versioned sonames
-  // (libavcodec.so.62), not the dev symlink chain that would triple the size.
-  const wanted = (file: string) =>
-    windows
-      ? file.toLowerCase().endsWith('.dll') || file.toLowerCase() === 'ffplay.exe'
-      : /^lib.+\.so\.\d+$/.test(file);
+  // Unix keeps only the names programs load (libavcodec.so.62), not the links
+  // and full version numbers around them, which would triple the size.
+  const parts: Record<string, [folder: string, wanted: RegExp][]> = {
+    win32: [['bin', /(\.dll|^ffplay\.exe)$/i]],
+    linux: [['lib', /^lib.+\.so\.\d+$/]],
+    darwin: [
+      ['lib', /^lib[a-z]+\.\d+\.dylib$/],
+      ['bin', /^ffplay$/],
+    ],
+  };
 
   let copied = 0;
-  for (const file of await readdir(source)) {
-    if (wanted(file)) {
-      await copyFile(join(source, file), join(binDir, file));
-      copied += 1;
+  for (const [folder, wanted] of parts[process.platform] ?? []) {
+    const source = join(dir, folder);
+    if (!existsSync(source)) {
+      console.warn(`- FFMPEG_DIR has no ${folder}/ (${source}); not bundling FFmpeg.`);
+      return;
+    }
+    for (const file of await readdir(source)) {
+      if (wanted.test(file)) {
+        await copyFile(join(source, file), join(binDir, file));
+        copied += 1;
+      }
     }
   }
   console.log(`✓ FFmpeg runtime (${copied} files) → ${binDir}`);

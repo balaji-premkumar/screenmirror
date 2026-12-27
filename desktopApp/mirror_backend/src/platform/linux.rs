@@ -4,15 +4,10 @@ use super::{DriverStatus, InstallOutcome};
 use crate::log_event;
 use mirror_i18n::codes;
 use std::io::Write;
-use std::path::Path;
 use std::process::{Command, Stdio};
 
 /// Where the rule this app installs lives.
 const RULE_PATH: &str = "/etc/udev/rules.d/51-android-aoa.rules";
-
-/// An older name shipped by earlier versions. Still honoured so an existing
-/// install is not asked to authorise a second rule that does the same thing.
-const LEGACY_RULE_PATH: &str = "/etc/udev/rules.d/99-android-mirror.rules";
 
 /// First line of the rule, and the version it carries. Bump the number when
 /// the rule changes: an installed copy without the current marker is treated as
@@ -51,8 +46,12 @@ fn rule_is_current() -> bool {
     std::fs::read_to_string(RULE_PATH).is_ok_and(|text| text.lines().next() == Some(RULE_MARKER))
 }
 
+/// Only this version's rule counts. Earlier ones, under this name or
+/// `99-android-mirror.rules`, granted access to the accessory but not to the
+/// phone before the switch, so trusting them left the first step failing with
+/// no way to repair it.
 pub(super) fn driver_status() -> DriverStatus {
-    if rule_is_current() || Path::new(LEGACY_RULE_PATH).exists() {
+    if rule_is_current() {
         DriverStatus::Ready
     } else {
         DriverStatus::NeedsInstall

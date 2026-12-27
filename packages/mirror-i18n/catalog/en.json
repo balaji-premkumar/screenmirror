@@ -142,6 +142,12 @@
       "action": "handshake",
       "message": "The device is already in accessory mode — connecting directly."
     },
+    "ffi.handshake.busy": {
+      "level": "INFO",
+      "component": "FFI",
+      "action": "handshake",
+      "message": "A connection attempt is already in progress — ignoring the repeat request."
+    },
     "ffi.handshake.failed": {
       "level": "ERROR",
       "component": "FFI",
@@ -458,31 +464,31 @@
       "level": "ERROR",
       "component": "DRIVER",
       "action": "setup",
-      "message": "USB driver installation failed or was cancelled at the prompt."
+      "message": "Windows did not accept the USB driver. Details: {log}"
     },
-    "driver.setup.pnputil_installing": {
-      "level": "INFO",
+    "driver.setup.no_phone": {
+      "level": "WARN",
       "component": "DRIVER",
       "action": "setup",
-      "message": "Installing the USB driver package (one permission prompt will appear)…"
+      "message": "The USB driver is half set up: no phone was connected. Connect it and run setup again."
     },
-    "driver.setup.pnputil_installed": {
-      "level": "SUCCESS",
+    "driver.setup.replug": {
+      "level": "WARN",
       "component": "DRIVER",
       "action": "setup",
-      "message": "USB driver package installed. Replug the cable to activate it."
+      "message": "USB driver installed. Unplug the phone and connect it again."
     },
-    "driver.setup.pnputil_unsigned": {
+    "driver.setup.declined": {
       "level": "ERROR",
       "component": "DRIVER",
       "action": "setup",
-      "message": "Windows rejected the driver package because it is unsigned. Bundle bin\\wdi-simple.exe for automatic installation, or install the driver once with Zadig."
+      "message": "The administrator prompt was declined, so the USB driver was not installed."
     },
-    "driver.setup.pnputil_failed": {
+    "driver.setup.tool_missing": {
       "level": "ERROR",
       "component": "DRIVER",
       "action": "setup",
-      "message": "USB driver installation was cancelled or failed."
+      "message": "The USB driver installer is missing from this copy of the app. Reinstall ScreenMirror."
     },
 
     "system.init.shared_memory_failed": {

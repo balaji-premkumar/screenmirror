@@ -67,7 +67,15 @@ export const DriverInstallState = {
   Running: 1,
   Installed: 2,
   NotNeeded: 3,
+  /** Installed; the phone has to be reconnected. */
+  Replug: 4,
+  /** Half done: no phone was plugged in to set up. */
+  NoPhone: 5,
   Failed: -1,
+  /** The elevation prompt was dismissed. */
+  Declined: -2,
+  /** The driver installer is missing from this copy of the app. */
+  ToolMissing: -3,
 } as const;
 
 export type DriverInstallState = (typeof DriverInstallState)[keyof typeof DriverInstallState];

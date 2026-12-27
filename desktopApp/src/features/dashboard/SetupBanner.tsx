@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useT } from '@/i18n';
-import { installUsbAccess } from '@/services/driver';
+import { INSTALL_RESULT, installUsbAccess } from '@/services/driver';
 
 /**
  * Shown only when USB access is missing, because that is the one problem the
@@ -13,11 +13,13 @@ export function SetupBanner() {
   const t = useT();
   const [isRepairing, setIsRepairing] = useState(false);
 
+  const [resultKey, setResultKey] = useState<string | null>(null);
+
   const repair = async () => {
     if (isRepairing) return;
     setIsRepairing(true);
     try {
-      await installUsbAccess();
+      setResultKey(INSTALL_RESULT[await installUsbAccess()].key);
     } catch (error) {
       console.error('Repairing USB permissions failed', error);
     } finally {
@@ -33,6 +35,9 @@ export function SetupBanner() {
       <div>
         <div className="font-semibold">{t('status.engine.needsDriver')}</div>
         <div className="text-sm text-muted">{t('status.engine.needsDriver.body')}</div>
+        {resultKey && !isRepairing && (
+          <div className="mt-1 text-sm font-semibold">{t(resultKey)}</div>
+        )}
       </div>
       <button
         type="button"

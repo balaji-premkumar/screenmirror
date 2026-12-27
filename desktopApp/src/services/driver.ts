@@ -14,10 +14,10 @@ const POLL_MS = 400;
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Runs the install and resolves with how it ended: Installed, NotNeeded or
- * Failed. If one is already running, waits for that one instead.
+ * Runs the install and resolves with how it ended. If one is already running,
+ * waits for that one instead.
  */
-export async function installUsbAccess(): Promise<DriverInstallState> {
+export async function installUsbAccess(): Promise<Exclude<DriverInstallState, 0 | 1>> {
   await call('startDriverInstall');
   for (;;) {
     const state = await call('getDriverInstallState');
@@ -27,3 +27,17 @@ export async function installUsbAccess(): Promise<DriverInstallState> {
     await delay(POLL_MS);
   }
 }
+
+/** What to tell the person about how an install ended. */
+export const INSTALL_RESULT: Record<
+  Exclude<DriverInstallState, 0 | 1>,
+  { status: 'ok' | 'warn' | 'error'; key: string }
+> = {
+  [DriverInstallState.Installed]: { status: 'ok', key: 'driver.result.installed' },
+  [DriverInstallState.NotNeeded]: { status: 'ok', key: 'driver.result.installed' },
+  [DriverInstallState.Replug]: { status: 'warn', key: 'driver.result.replug' },
+  [DriverInstallState.NoPhone]: { status: 'warn', key: 'driver.result.noPhone' },
+  [DriverInstallState.Failed]: { status: 'error', key: 'driver.result.failed' },
+  [DriverInstallState.Declined]: { status: 'error', key: 'driver.result.declined' },
+  [DriverInstallState.ToolMissing]: { status: 'error', key: 'driver.result.toolMissing' },
+};

@@ -1,11 +1,13 @@
 name: Set up FFmpeg 8.1
 description: >
-  Downloads an LGPL shared build of FFmpeg 8.1 for Linux or Windows and points
-  FFMPEG_DIR at it. The Rust crate is pinned to FFmpeg 8.1, and no runner image
+  Provides an LGPL shared build of FFmpeg 8.1 and points FFMPEG_DIR at it:
+  downloaded for Linux and Windows, built from source (and cached) for macOS. The Rust crate is pinned to FFmpeg 8.1, and no runner image
   ships that version: Ubuntu has 6.1, and the Windows build previously used 7.1.
   The archive carries headers, import libraries and runtime libraries, so the
   same files are used to build and to package. The URL tracks the 8.1 branch,
-  so patch releases are picked up. macOS installs ffmpeg@8 with Homebrew instead.
+  so patch releases are picked up. macOS has no such build to download, and
+  Homebrew's is GPL, has no Intel version, depends on a dozen other libraries
+  and runs only on the macOS it was built for. This one needs nothing else.
 
 runs:
   using: composite
@@ -32,3 +34,51 @@ runs:
         $dir = (Get-ChildItem "$env:RUNNER_TEMP/ffmpeg-extract")[0].FullName
         "FFMPEG_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
         "$dir/bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+    - uses: actions/cache@v4
+      if: runner.os == 'macOS'
+      id: cache
+      with:
+        path: ~/ffmpeg
+        key: ffmpeg-macos-${{ runner.arch }}-${{ hashFiles('.github/actions/setup-ffmpeg/action.yml') }}
+
+    # SDL2 is what ffplay draws with; linked statically so there is one file
+    # fewer to ship.
+    - name: FFmpeg 8.1 (macOS)
+      if: runner.os == 'macOS' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        MACOSX_DEPLOYMENT_TARGET: '12.0'
+      run: |
+        set -euo pipefail
+        fetch() { curl -fsSL --retry 5 "$1" -o src.tar && echo "$2  src.tar" | shasum -a 256 -c - && mkdir "$3" && tar -xf src.tar -C "$3" --strip-components=1; }
+        jobs=$(sysctl -n hw.ncpu)
+        [ "$RUNNER_ARCH" = X64 ] && brew install nasm
+        mkdir "$RUNNER_TEMP/ffmpeg-src" && cd "$RUNNER_TEMP/ffmpeg-src"
+
+        fetch https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz \
+          5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165 sdl
+        (cd sdl && ./configure --prefix="$PWD/../sdl-out" --disable-shared --enable-static >/dev/null && make -j"$jobs" >/dev/null && make install >/dev/null)
+
+        fetch https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz \
+          8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac ffmpeg
+        cd ffmpeg
+        # The libraries look for each other beside themselves, so the same files
+        # work here and inside the app.
+        PKG_CONFIG_PATH="$PWD/../sdl-out/lib/pkgconfig" ./configure --prefix="$HOME/ffmpeg" \
+          --enable-shared --disable-static --disable-doc --disable-debug --disable-autodetect \
+          --enable-videotoolbox --enable-audiotoolbox --enable-sdl2 --enable-ffplay \
+          --pkg-config-flags=--static --install-name-dir=@rpath \
+          --extra-ldflags='-Wl,-rpath,@loader_path -Wl,-rpath,@loader_path/../lib' \
+          || { tail -40 ffbuild/config.log; exit 1; }
+        make -j"$jobs" >/dev/null
+        make install >/dev/null
+
+    - name: Use FFmpeg (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        "$HOME/ffmpeg/bin/ffplay" -version | head -1
+        otool -L "$HOME/ffmpeg/bin/ffplay"
+        echo "FFMPEG_DIR=$HOME/ffmpeg" >> "$GITHUB_ENV"
+        echo "$HOME/ffmpeg/bin" >> "$GITHUB_PATH"

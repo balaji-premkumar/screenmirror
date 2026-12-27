@@ -12,34 +12,13 @@
  */
 
 import { CString, FFIType, dlopen, suffix, type Pointer } from 'bun:ffi';
-import { join, sep } from 'path';
-
-/**
- * A packaged build lives under `build/`; anything else is a dev run.
- *
- * The two layouts differ in where the native library sits, so this decides
- * both `projectRoot` and `libraryPath` below.
- */
-const isDev = !import.meta.dir.includes(`${sep}build${sep}`);
-
-/**
- * The directory the backend resolves bundled `bin/` assets against — ffplay,
- * and the prebuilt OBS plugin.
- *
- * In dev that is two levels up from `src/bun`; in a packaged build it is the
- * folder containing `bin/`.
- */
-export const projectRoot = isDev
-  ? join(import.meta.dir, '..', '..')
-  : join(import.meta.dir, '..');
+import { nativePaths } from './paths';
 
 /** Windows produces `mirror_backend.dll`; Unix produces `libmirror_backend.*`. */
 const libraryName =
   process.platform === 'win32' ? `mirror_backend.${suffix}` : `libmirror_backend.${suffix}`;
 
-const libraryPath = isDev
-  ? join(projectRoot, 'mirror_backend', 'target', 'release', libraryName)
-  : join(projectRoot, 'bin', libraryName);
+const { projectRoot, libraryPath } = nativePaths(import.meta.dir, libraryName);
 
 const lib = dlopen(libraryPath, {
   // Lifecycle
@@ -56,6 +35,7 @@ const lib = dlopen(libraryPath, {
 
   // Connection control
   trigger_manual_handshake: { args: [FFIType.u16, FFIType.u16], returns: FFIType.i32 },
+  is_handshake_in_progress: { args: [], returns: FFIType.i32 },
   sync_config: { args: [FFIType.cstring], returns: FFIType.i32 },
   force_disconnect: { args: [], returns: FFIType.i32 },
   toggle_auto_reconnect: { args: [FFIType.i32], returns: FFIType.void },
@@ -137,6 +117,7 @@ export const native = {
   driverInstallState: () => lib.symbols.get_driver_install_state(),
 
   handshake: (vid: number, pid: number) => lib.symbols.trigger_manual_handshake(vid, pid),
+  handshakeInProgress: () => lib.symbols.is_handshake_in_progress() === 1,
   syncConfig: (config: unknown) => lib.symbols.sync_config(cstring(JSON.stringify(config))),
   disconnect: () => lib.symbols.force_disconnect(),
   setAutoReconnect: (enabled: boolean) => lib.symbols.toggle_auto_reconnect(enabled ? 1 : 0),
@@ -165,4 +146,4 @@ export const native = {
   ffplayAvailable: () => lib.symbols.check_ffplay_available(cstring(projectRoot)) === 1,
 };
 
-export { libraryPath };
+export { libraryPath, projectRoot };

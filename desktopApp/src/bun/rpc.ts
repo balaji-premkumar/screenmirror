@@ -81,6 +81,8 @@ const requests: {
 
   triggerHandshake: ({ vid, pid }) => native.handshake(vid, pid),
 
+  isHandshakeInProgress: () => native.handshakeInProgress(),
+
   toggleAutoReconnect: ({ enabled }): Ack => {
     native.setAutoReconnect(enabled);
     return { success: true };
