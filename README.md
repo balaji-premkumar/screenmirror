@@ -8,7 +8,22 @@
 
 It uses the **Android Open Accessory (AOA) protocol** rather than ADB. That means **no Developer Options, no USB debugging, and no `adb` authorization prompt** — plug the cable in, tap the accessory dialog on the phone, and the stream starts. This is the main thing that distinguishes it from ADB-based tools.
 
+**[Install](#-install)** · **[Use it](#-usage)** · **[Build from source](#%EF%B8%8F-build-from-source)** · **[Contribute](#-contributing)**
+
 > **Status: pre-release.** The pipeline works and is covered by tests, but it has not been validated on a wide range of hardware. Expect rough edges, and please [open an issue](https://github.com/balaji-premkumar/screenmirror/issues/new/choose) when you hit one.
+
+---
+
+## 📱 What works with what
+
+| | Windows 10/11 | macOS 12+ (Apple silicon and Intel) | Linux (x64) |
+| :--- | :---: | :---: | :---: |
+| **Android phone** | ✅ | ✅ | ✅ |
+| **iPhone** | Not yet | Not yet | Not yet |
+
+**On a Mac, ScreenMirror supports Android phones only.** The Mac packages are built and started automatically for every release, but have had little testing with real phones, so reports are welcome.
+
+**iPhone support is in development.** It will be released once it has been built and tested; until then there is no iPhone app to install.
 
 ---
 
@@ -82,28 +97,48 @@ table mapping "I want to add X" to the directory it belongs in.
 
 ---
 
-## 📦 Download a build
+## 📦 Install
 
-Every push builds installable packages for all three systems. They are not published anywhere yet: open the workflow run, and the packages are listed under **Artifacts** at the bottom of the page (kept for 14 days).
+You need two apps: one on the computer and one on the phone. **Take both from the same release**, because different versions may not pair.
 
-1. Open the [**Build Desktop App**](https://github.com/balaji-premkumar/screenmirror/actions/workflows/desktop.yml) and [**Build Mobile App**](https://github.com/balaji-premkumar/screenmirror/actions/workflows/mobile.yml) workflows.
-2. Pick the latest run for your branch.
-3. Download the package for your system. You need to be signed in to GitHub to download artifacts.
+Download them from the [**Releases**](https://github.com/balaji-premkumar/screenmirror/releases) page. Use a release newer than `v1.0.0`: the desktop app in `v1.0.0` does not start once it is installed.
 
-| Artifact | For | Notes |
-| :--- | :--- | :--- |
-| `ScreenMirror-linux-x64` | Linux desktop | Extract the `…-Setup.tar.gz` and run the installer. Bundles the FFmpeg libraries. On Debian/Ubuntu, first run `sudo apt install libwebkit2gtk-4.1-0 libayatana-appindicator3-1 ffmpeg`: the app window needs the first two, and the player uses `ffplay` from the last. |
-| `ScreenMirror-windows-x64` | Windows desktop | Run `ScreenMirror-Setup-….exe`. The wizard installs the app for your account, then asks you to connect your phone and sets up its USB driver (one administrator prompt). You can skip that step and do it later in the app. Bundles FFmpeg and `ffplay`. |
-| `ScreenMirror-macos-arm64`, `ScreenMirror-macos-x64` | Mac with Apple silicon, Intel Mac | macOS 12 or later. Open the `.dmg`. Bundles FFmpeg and `ffplay`, and needs no USB driver. Not signed or notarized yet, so macOS blocks the first launch: open **System Settings → Privacy & Security** and choose **Open Anyway**. |
-| `ScreenMirror-android-debug-signed` | Android phone | Signed with the public debug key, so it is for trying the app only. Allow installs from unknown sources. |
+### On the phone (Android)
 
-The phone app and the desktop app must come from the **same build**. The wire format changed in this version (frames now carry a capture timestamp), and an older phone app will not pair with a newer desktop app.
+1. Download `ScreenMirror-android.apk` on the phone and open it.
+2. Allow installs from your browser or file manager when Android asks.
 
-Tagged releases build the same packages on the `stable` channel, require a real Android signing key, and attach everything to a GitHub release. Publishing to package registries is not set up yet.
+### On Windows
+
+1. Run `ScreenMirror-Setup-<version>.exe`. It is not signed yet, so if Windows SmartScreen stops it, choose **More info → Run anyway**.
+2. When the wizard reaches **Connect your phone**, plug the phone in, unlock it and choose **Set up USB driver**. Windows asks for permission once.
+3. No phone with you? Choose **Next**. The app offers the same setup later.
+
+### On a Mac
+
+1. Download the `.dmg`: `macos-arm64` for Apple silicon, `macos-x64` for an Intel Mac. Open it and start the app.
+2. It is not signed or notarized yet, so macOS blocks the first start. Open **System Settings → Privacy & Security** and choose **Open Anyway**.
+
+There is no driver and nothing else to install.
+
+### On Linux
+
+1. Install what the app window and the player need. On Debian or Ubuntu:
+   ```bash
+   sudo apt install libwebkit2gtk-4.1-0 libayatana-appindicator3-1 ffmpeg
+   ```
+2. Extract the `…-Setup.tar.gz` and run `./installer`.
+3. On the first start, choose **Set up** beside *USB permissions* and enter your password. This adds a udev rule for the phone.
+
+Then follow **[Usage](#-usage)**.
+
+### Trying an unreleased build
+
+Anyone with write access can run [**Build Desktop App**](https://github.com/balaji-premkumar/screenmirror/actions/workflows/desktop.yml) or [**Build Mobile App**](https://github.com/balaji-premkumar/screenmirror/actions/workflows/mobile.yml) with *Run workflow*. The packages appear under **Artifacts** at the bottom of the run, for 14 days, to anyone signed in to GitHub. An APK named `debug-signed` is for trying only: that signing key is public.
 
 ---
 
-## 🛠️ Getting Started
+## 🛠️ Build from source
 
 ### Prerequisites
 
@@ -118,14 +153,32 @@ Tagged releases build the same packages on the `stable` channel, require a real 
 
 SDL2 and ALSA are **not** required. Earlier versions embedded an SDL preview window and played audio through cpal; both were removed when playback moved to `ffplay`.
 
-On Debian/Ubuntu:
+**Debian/Ubuntu**
 
 ```bash
-sudo apt install libavcodec-dev libavformat-dev libavutil-dev libswscale-dev \
-                 clang libclang-dev libusb-1.0-0-dev libudev-dev ffmpeg
+sudo apt install build-essential clang libclang-dev pkg-config \
+                 libavcodec-dev libavformat-dev libavutil-dev libswscale-dev \
+                 libusb-1.0-0-dev libudev-dev libwebkit2gtk-4.1-dev \
+                 libayatana-appindicator3-dev ffmpeg
 ```
 
-### Installation
+If your distribution's FFmpeg is not 8.x, download a *shared* 8.1 build from [BtbN](https://github.com/BtbN/FFmpeg-Builds/releases) and point `FFMPEG_DIR` at it.
+
+**macOS**
+
+```bash
+brew install ffmpeg@8 pkg-config llvm
+export PKG_CONFIG_PATH="$(brew --prefix ffmpeg@8)/lib/pkgconfig"
+export PATH="$(brew --prefix ffmpeg@8)/bin:$PATH"   # for ffplay
+```
+
+**Windows**
+
+1. Install Visual Studio's *Desktop development with C++* workload, and LLVM.
+2. Extract a *win64 shared* FFmpeg 8.1 build from [BtbN](https://github.com/BtbN/FFmpeg-Builds/releases).
+3. Set `FFMPEG_DIR` to that folder, `LIBCLANG_PATH` to LLVM's `bin`, and add FFmpeg's `bin` to `PATH`.
+
+### Build and run
 
 #### 1. Clone
 ```bash
@@ -203,23 +256,29 @@ Desktop logs are written to `~/.mirror_stream/logs/mirror_rust.log.json`.
 
 ## 🤝 Contributing
 
-Contributions welcome — see **[CONTRIBUTING.md](CONTRIBUTING.md)** for the
-setup, the checks, and where things go.
+Contributions are welcome, and code is only one kind:
 
-The short version:
+- **Report a bug** or **suggest a feature** with the [issue forms](https://github.com/balaji-premkumar/screenmirror/issues/new/choose).
+- **Test your phone.** Most problems depend on the phone, the Android version or the computer. Reports from Macs are especially useful.
+- **Translate it.** A language is four text files and no code; see **[docs/i18n.md](docs/i18n.md)**.
+- **Send a change.** Fork the repository, make a branch, and open a pull request against `master`:
 
 ```bash
+git clone https://github.com/<your-name>/screenmirror.git
+cd screenmirror
+git switch -c fix/short-description
+# …make the change, then run the checks…
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 (cd mobileApp/rust && cargo test)
-(cd desktopApp && bun run typecheck)
-(cd mobileApp && flutter analyze && flutter test)
+(cd desktopApp && bun run typecheck && bun test)
+(cd mobileApp && flutter analyze --no-fatal-infos && flutter test)
 ```
 
-Adding a language does not require touching any of that — see
-**[docs/i18n.md](docs/i18n.md)**. It is four JSON/ARB/XML files, and the tests
-will tell you if you missed a string.
+The same checks, and builds for Android, Windows, macOS and Linux, run on every pull request. You do not need all four systems: say in the pull request what you could test.
+
+**[CONTRIBUTING.md](CONTRIBUTING.md)** has the conventions and where things go, and **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** explains how it fits together. For anything large, open an issue first so the approach can be agreed before you spend time on it.
 
 ---
 

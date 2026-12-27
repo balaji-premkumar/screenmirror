@@ -2,18 +2,10 @@
 
 ## Getting a build
 
-You need Rust (stable), Bun, Flutter, and the Android NDK. On Linux you also
-need FFmpeg development headers and, if you want the OBS plugin, `libobs-dev`.
-
-```bash
-# Ubuntu / Debian
-sudo apt install build-essential clang pkg-config \
-    libavcodec-dev libavformat-dev libswscale-dev libavutil-dev \
-    libwebkit2gtk-4.1-dev libobs-dev
-
-# macOS
-brew install ffmpeg pkg-config obs
-```
+You need Rust (stable), Bun, Flutter, the Android NDK and FFmpeg 8.1. The README
+lists the packages for Linux, macOS and Windows under
+[Build from source](README.md#%EF%B8%8F-build-from-source). The OBS plugin is
+optional; on Linux it also needs `libobs-dev`.
 
 Then:
 
@@ -34,12 +26,16 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 (cd mobileApp/rust && cargo test)
 
-(cd desktopApp && bun run typecheck)
-(cd mobileApp && flutter analyze && flutter test)
+(cd desktopApp && bun run typecheck && bun test)
+(cd mobileApp && flutter analyze --no-fatal-infos && flutter test)
 ```
 
 All of it is expected to be clean. If something is failing on `master`, say so
 in the pull request rather than working around it.
+
+The pull request runs these again, builds every platform and tests the backend
+on Windows and macOS. To get the checks on your fork before opening one, push a
+branch whose name starts with `ci/`.
 
 ## Where things go
 
