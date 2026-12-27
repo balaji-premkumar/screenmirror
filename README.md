@@ -259,6 +259,7 @@ Desktop logs are written to `~/.mirror_stream/logs/mirror_rust.log.json`.
 Contributions are welcome, and code is only one kind:
 
 - **Report a bug** or **suggest a feature** with the [issue forms](https://github.com/balaji-premkumar/screenmirror/issues/new/choose).
+- **Ask a question** or share an idea in [Discussions](https://github.com/balaji-premkumar/screenmirror/discussions).
 - **Test your phone.** Most problems depend on the phone, the Android version or the computer. Reports from Macs are especially useful.
 - **Translate it.** A language is four text files and no code; see **[docs/i18n.md](docs/i18n.md)**.
 - **Send a change.** Fork the repository, make a branch, and open a pull request against `master`:
