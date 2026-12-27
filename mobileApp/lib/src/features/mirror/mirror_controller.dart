@@ -51,6 +51,18 @@ class MirrorController extends ChangeNotifier {
   /// The link is up but the desktop app stopped sending heartbeats.
   bool _hostSilent = false;
 
+  /// Whether [_loadNative] has finished, whether or not it succeeded.
+  bool _nativeSettled = false;
+
+  /// An accessory that attached while the native library was still loading.
+  ///
+  /// The USB listener is up before the permission prompts and the library
+  /// load, so an attach can land in that window. Android has already handed
+  /// the fd over by then, so dropping it here (as this used to) left the
+  /// accessory open with nobody to read or close it: the phone showed "could
+  /// not be opened" and later connects found the accessory still busy.
+  int? _queuedFd;
+
   MirrorPhase get phase => _phase;
   bool get isStreaming => _phase == MirrorPhase.streaming;
   bool get nativeReady => _nativeReady;
@@ -75,7 +87,20 @@ class MirrorController extends ChangeNotifier {
     _listenForUsb();
     await _requestPermissions();
     await _loadNative();
+    _openQueuedAccessory();
     await _recoverPendingAccessory();
+  }
+
+  void _openQueuedAccessory() {
+    final fd = _queuedFd;
+    if (fd == null) return;
+    _queuedFd = null;
+    if (!_nativeReady) {
+      _setPhase(MirrorPhase.error);
+      return;
+    }
+    _log(LogCode.pipelineStarting);
+    unawaited(_openPipeline(fd));
   }
 
   Future<void> _requestPermissions() async {
@@ -97,6 +122,7 @@ class MirrorController extends ChangeNotifier {
     } catch (error) {
       _log(LogCode.nativeFailed, detail: '$error');
     }
+    _nativeSettled = true;
     _notify();
   }
 
@@ -130,7 +156,12 @@ class MirrorController extends ChangeNotifier {
     _setPhase(MirrorPhase.connecting);
 
     if (!_nativeReady) {
-      _setPhase(MirrorPhase.error);
+      if (_nativeSettled) {
+        _setPhase(MirrorPhase.error);
+      } else {
+        // Still loading: [start] opens it as soon as the library is up.
+        _queuedFd = fd;
+      }
       return;
     }
 

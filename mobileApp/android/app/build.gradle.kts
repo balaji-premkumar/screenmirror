@@ -39,10 +39,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
-    }
-
     defaultConfig {
         // ...
         applicationId = "com.mirror.stream_mobile_app"
@@ -84,9 +80,19 @@ android {
             val cargoArgs = mutableListOf("cargo", "ndk")
             mirrorAbis.forEach { cargoArgs += listOf("-t", it) }
             cargoArgs += listOf("-o", file("src/main/jniLibs").absolutePath, "build", "--release")
-            exec {
-                workingDir("../../rust")
+            // Project.exec() was removed in Gradle 9; providers.exec is the
+            // replacement. It captures output, so echo it to keep cargo's
+            // messages visible in the build log.
+            val cargo = providers.exec {
+                workingDir(file("../../rust"))
                 commandLine(cargoArgs)
+                isIgnoreExitValue = true
+            }
+            print(cargo.standardOutput.asText.get())
+            System.err.print(cargo.standardError.asText.get())
+            val exitCode = cargo.result.get().exitValue
+            if (exitCode != 0) {
+                throw GradleException("cargo ndk failed with exit code $exitCode")
             }
 
             // Ship libc++_shared.so alongside the Rust library — the NDK
@@ -146,6 +152,12 @@ android {
                 signingConfig = signingConfigs.getByName("debug")
             }
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }
 

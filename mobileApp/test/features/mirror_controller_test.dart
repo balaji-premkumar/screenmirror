@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stream_mobile_app/src/features/mirror/mirror_controller.dart';
 import 'package:stream_mobile_app/src/models/log_entry.dart';
@@ -44,6 +46,19 @@ class _FakeNative extends NativeBridge {
   @override
   Future<MirrorMetrics> metrics() async =>
       const MirrorMetrics(throughputMbps: 10, latencyMs: 5, fps: 60);
+}
+
+/// A native bridge whose library load finishes only when the test says so.
+class _SlowNative extends _FakeNative {
+  final _init = Completer<void>();
+
+  void finishInit() => _init.complete();
+
+  @override
+  Future<void> initialize() async {
+    await _init.future;
+    await super.initialize();
+  }
 }
 
 /// A USB channel that records calls instead of touching the platform.
@@ -121,6 +136,32 @@ void main() {
 
     expect(native.startedFds, [7]);
     expect(controller.phase, MirrorPhase.linked);
+  });
+
+  test('an accessory attached while the native library loads is not dropped',
+      () async {
+    // Regression test. The USB listener is up before permissions and the
+    // native load finish; an attach in that window used to show "could not be
+    // opened" and leak the accessory fd, which blocked later connects.
+    final slow = _SlowNative();
+    final early = MirrorController(
+      native: slow,
+      channel: channel,
+      permissions: _FakePermissions(),
+    );
+    addTearDown(early.dispose);
+
+    final starting = early.start();
+    await Future<void>.delayed(Duration.zero);
+    channel.handlers!.onAttached(9);
+    expect(early.phase, isNot(MirrorPhase.error));
+
+    slow.finishInit();
+    await starting;
+    await Future<void>.delayed(Duration.zero);
+
+    expect(slow.startedFds, [9]);
+    expect(early.phase, MirrorPhase.linked);
   });
 
   test('a start command opens the consent dialog but does NOT claim to stream',
