@@ -92,7 +92,7 @@ Every push builds installable packages for all three systems. They are not publi
 
 | Artifact | For | Notes |
 | :--- | :--- | :--- |
-| `ScreenMirror-linux-x64` | Linux desktop | Extract the `…-Setup.tar.gz` and run the installer. Needs the FFmpeg runtime libraries and `ffplay` from your package manager; the package is built on Ubuntu, so other distributions may need a different FFmpeg version. |
+| `ScreenMirror-linux-x64` | Linux desktop | Extract the `…-Setup.tar.gz` and run the installer. Bundles the FFmpeg libraries. On Debian/Ubuntu, first run `sudo apt install libwebkit2gtk-4.1-0 libayatana-appindicator3-1 ffmpeg`: the app window needs the first two, and the player uses `ffplay` from the last. |
 | `ScreenMirror-windows-x64` | Windows desktop | Run `ScreenMirror-Setup-….exe`. The wizard installs the app for your account, then asks you to connect your phone and sets up its USB driver (one administrator prompt). You can skip that step and do it later in the app. Bundles FFmpeg and `ffplay`. |
 | `ScreenMirror-macos-arm64`, `ScreenMirror-macos-x64` | Mac with Apple silicon, Intel Mac | macOS 12 or later. Open the `.dmg`. Bundles FFmpeg and `ffplay`, and needs no USB driver. Not signed or notarized yet, so macOS blocks the first launch: open **System Settings → Privacy & Security** and choose **Open Anyway**. |
 | `ScreenMirror-android-debug-signed` | Android phone | Signed with the public debug key, so it is for trying the app only. Allow installs from unknown sources. |

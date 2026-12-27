@@ -81,7 +81,7 @@ var
   { The last answer from "mirror-usb-setup status". }
   Phone, Ready, Adb, TakesFiles: Boolean;
 
-function SetTimer(Wnd: HWND; Id, Elapse: LongWord; Func: NativeInt): LongWord;
+function SetTimer(Wnd: HWND; Id, Elapse: LongWord; Func: LongWord): LongWord;
   external 'SetTimer@user32.dll stdcall';
 function KillTimer(Wnd: HWND; Id: LongWord): Boolean;
   external 'KillTimer@user32.dll stdcall';
@@ -129,7 +129,7 @@ begin
   Exec(ToolPath, 'status --out "' + StatusFile + '"', '', SW_HIDE, ewNoWait, Code);
 end;
 
-procedure OnTimer(Wnd: HWND; Msg: LongWord; Id: NativeInt; Time: LongWord);
+procedure OnTimer(Wnd: HWND; Msg, Id, Time: LongWord);
 begin
   Poll;
 end;

@@ -113,9 +113,12 @@ jobs:
         working-directory: mobileApp
         run: flutter pub get
 
+      # Infos are listed but do not fail the job: Flutter 3.47 deprecated the
+      # built-in Material library in favour of the material_ui package, which
+      # flags every screen until the app moves over.
       - name: Analyze
         working-directory: mobileApp
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Test
         working-directory: mobileApp
