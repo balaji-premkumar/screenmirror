@@ -1,0 +1,60 @@
+name: Pull request guard
+
+# Closes pull requests that delete or empty most of the project. The owner is
+# exempt, and can let anyone else's through with the `mass-deletion-ok` label,
+# which only people with write access can add.
+#
+# `pull_request_target` runs the version of this file and of the script on
+# master, with permission to close, even for pull requests from forks. That is
+# safe only while nothing from the pull request is checked out or run, so keep
+# it that way: its commit is fetched and compared, never executed.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  mass-deletion:
+    name: No mass deletion
+    runs-on: ubuntu-latest
+    if: >-
+      github.event.pull_request.author_association != 'OWNER' &&
+      !contains(github.event.pull_request.labels.*.name, 'mass-deletion-ok')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check, and close if needed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --quiet origin "refs/pull/$PR/head"
+          code=0
+          python3 .github/scripts/mass_deletion.py "$BASE" "$HEAD" > lost.txt || code=$?
+          cat lost.txt
+          [ "$code" = 0 ] && exit 0
+          # Any other code is a fault in the check: fail it, but close nothing.
+          [ "$code" = 3 ] || exit 1
+          {
+            echo 'Closed automatically, because this pull request deletes or empties:'
+            echo
+            cat lost.txt
+            echo
+            echo 'If that is really intended, please open an issue explaining why. A maintainer can add the `mass-deletion-ok` label and reopen it.'
+          } > comment.md
+          gh pr close "$PR" --comment "$(cat comment.md)"
+          exit 1

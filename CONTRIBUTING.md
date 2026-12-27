@@ -37,6 +37,10 @@ The pull request runs these again, builds every platform and tests the backend
 on Windows and macOS. To get the checks on your fork before opening one, push a
 branch whose name starts with `ci/`.
 
+A pull request that deletes or empties half of the project, or half of one of
+its top-level folders, is closed automatically. If a clean-up really needs that,
+open an issue first; a maintainer can let it through with a label.
+
 ## Where things go
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has a table at the end mapping
