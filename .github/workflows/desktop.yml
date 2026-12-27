@@ -217,12 +217,22 @@ jobs:
         working-directory: desktopApp
         run: bun run scripts/smoke.ts
 
+      # The build machine has Homebrew; the person's Mac may not. Starting the
+      # app here would not notice a library borrowed from it.
+      - name: No Homebrew libraries in the package (macOS)
+        if: inputs.package && runner.os == 'macOS'
+        working-directory: desktopApp/bin
+        run: |
+          otool -L *.dylib ffplay | tee "$RUNNER_TEMP/linked.txt"
+          if grep -E '/opt/homebrew|/usr/local' "$RUNNER_TEMP/linked.txt"; then exit 1; fi
+
       - name: Start the packaged app (Linux)
         if: inputs.package && runner.os == 'Linux'
         working-directory: desktopApp
         # The library packages are what the README tells people to install.
         run: |
           sudo apt-get install -y xvfb libwebkit2gtk-4.1-0 libayatana-appindicator3-1
+          ls -la /dev/bus/usb || true
           env -u LD_LIBRARY_PATH xvfb-run -a bun run scripts/smoke.ts
 
       - name: List the package files

@@ -17,8 +17,15 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const TIMEOUT_MS = 45_000;
-/** Logged once the backend is loaded and its USB thread is up. */
-const STARTED = '"system.discovery.started"';
+/**
+ * Logged once the backend is loaded and its USB thread is up. GitHub's Linux
+ * machines have no USB bus, so there the thread reports that instead, and the
+ * app has to stay up without one.
+ */
+const STARTED =
+  process.platform === 'linux'
+    ? /"system\.discovery\.(started|context_failed)"/
+    : /"system\.discovery\.started"/;
 
 const artifactsDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
 const logFile = join(homedir(), '.mirror_stream', 'logs', 'mirror_rust.log.json');
@@ -55,7 +62,7 @@ const deadline = Date.now() + TIMEOUT_MS;
 let started = false;
 while (!started && Date.now() < deadline) {
   await Bun.sleep(500);
-  started = existsSync(logFile) && (await readFile(logFile, 'utf8')).includes(STARTED);
+  started = existsSync(logFile) && STARTED.test(await readFile(logFile, 'utf8'));
 }
 // Still up a few seconds later, not just long enough to write one line.
 if (started) await Bun.sleep(5_000);

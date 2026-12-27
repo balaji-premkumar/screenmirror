@@ -154,6 +154,8 @@ pub(crate) fn android_interface<T: rusb::UsbContext>(
 /// Walks the bus, so the answer is cached for a couple of seconds: it is
 /// polled from the status tick.
 pub fn adb_enabled() -> bool {
+    use rusb::UsbContext;
+
     const TTL: std::time::Duration = std::time::Duration::from_secs(2);
     static CACHE: std::sync::Mutex<Option<(bool, std::time::Instant)>> =
         std::sync::Mutex::new(None);
@@ -164,7 +166,10 @@ pub fn adb_enabled() -> bool {
             return value;
         }
     }
-    let value = rusb::devices()
+    // Not `rusb::devices()`: its global context panics when libusb cannot start,
+    // as on a Linux machine without a USB bus, and that takes the app with it.
+    let value = rusb::Context::new()
+        .and_then(|context| context.devices())
         .map(|devices| devices.iter().any(|d| has_adb(&d)))
         .unwrap_or(false);
     *cache = Some((value, std::time::Instant::now()));
@@ -402,6 +407,13 @@ pub const fn ffplay_filename() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asking_about_adb_survives_a_machine_without_usb() {
+        // GitHub's Linux machines are such a machine; elsewhere this only
+        // shows that the call returns.
+        adb_enabled();
+    }
 
     #[test]
     fn c_abi_values_are_what_the_interface_expects() {
